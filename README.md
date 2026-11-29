@@ -506,6 +506,7 @@ later steps still know the strata and per-stratum inputs.
 | `Disk quota exceeded` / `Unable to create file .command.run` | File-count quota reached: move `OUTPUT_DIR` to project/scratch space |
 | `OUTPUT_DIR: unbound variable` in a SLURM job | Jobs do not inherit the environment on your cluster: put module loads in `SLURM_SETUP` (job scripts already contain all paths) |
 | Steps IV–VI never ran in SLURM mode | A chromosome or merge job failed (`afterok` dependency): check `logs/chr_*`/`merge_*`, fix, then `bash run.sh --config ... --resume` |
+| A chromosome job stays on its last chunk for hours (log not updated; R at 100 % CPU, `strace` shows only `sched_yield`) | OpenBLAS thread-pool hang in the MANTA container: set `OPENBLAS_NUM_THREADS=1` and `OMP_NUM_THREADS=1` for the tasks (done in `examples/snellius/nextflow_snellius.config`). To rescue a running job: cancel it and resubmit `logs/slurm_chr_worker_<stratum>.sh --array=<chr>` with those variables exported; Nextflow `-resume` reruns only the unfinished chunks |
 | Missing chromosome result | Check `logs/chrN.log` for that chromosome |
 | Regional plot missing gene track | UCSC API may be unavailable; plot is still generated without genes |
 
