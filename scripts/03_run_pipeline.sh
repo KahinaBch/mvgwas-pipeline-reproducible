@@ -123,7 +123,8 @@ build_nxf_cmd() {
     local chr_out="${chr_results_base}/chr${chr}"
     local pt_flag="--pt true"
     if [ "${PER_TRAIT_STATS:-true}" = "false" ]; then pt_flag="--pt false"; fi
-    mkdir -p "${chr_out}"
+    # No mkdir here: for SLURM, chr is the literal "${CHR}" when the job script is
+    # written (that created an empty "chr${CHR}" folder); callers create chr_out.
     echo "${NXF_PREFIX}nextflow run ${PIPELINE_DIR}/mvgwas.nf" \
         "--geno ${chr_vcf}" \
         "--pheno ${pheno}" \
