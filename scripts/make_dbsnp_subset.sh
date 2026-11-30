@@ -57,7 +57,7 @@ awk -v OFS='\t' '$1!=$2 {print $2, $1}' chrmap.tsv > rename.tsv
 
 # Top-N positions of each file, ranked as in 04_postprocess.sh / 07b_meta_postprocess.R
 for f in "${MERGED[@]}"; do
-    hdr=$(zcat -f "$f" | head -1) || true          # head closes the pipe early
+    hdr=$(zcat -f "$f" 2>/dev/null | head -1) || true   # head closes the pipe early: no "Broken pipe"
     col=""; pc=""
     for pc in "${PVAL_COL}" P_manta_meta; do
         col=$(echo "$hdr" | tr '\t' '\n' | grep -n "^${pc}\$" | cut -d: -f1 || true)
