@@ -273,7 +273,8 @@ Options:
   `plots/{manhattan,qq,regional}_<label>.png`, ranked by `P_manta_meta`. The label is
   `meta_<cohort labels joined by ->` (+ `_<stratum>`), or `META_RUN_LABEL`
 - An existing `meta_manta.tsv.gz` is reused (delete it to recompute), so running Step VII
-  again only redoes the top variants and plots. For the rsIDs, the dbSNP subset must include
+  again only redoes the top variants and plots. With `--resume` (always on in
+  `run_snellius.sh run`) first delete `OUTPUT_DIR/.checkpoints/step_7.done`, or the step is skipped. For the rsIDs, the dbSNP subset must include
   the meta-analysis top variants: pass the `meta_manta.tsv.gz` files to `make_dbsnp_subset.sh` too
 - Fixed-effect: valid only if traits are on the same scale (same units and `TRANSFORMATION`)
   in every cohort, core covariates are the same, cohorts are independent, alleles align
