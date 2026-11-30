@@ -13,14 +13,17 @@
 # Usage:
 #   bash scripts/make_dbsnp_subset.sh OUT.vcf.gz TOP_N merged1.tsv [merged2.tsv ...]
 #     TOP_N        same value as TOP_N_SNPS in the config (default there: 1000)
-#     mergedX.tsv  <OUTPUT_DIR>/results*/mvgwas_merged.tsv of each stratum/run
+#     mergedX.tsv  <OUTPUT_DIR>/results*/mvgwas_merged.tsv of each stratum/run,
+#                  and/or Step VII <OUTPUT_DIR>/meta_analysis/*/meta_manta.tsv.gz
+#                  (gzipped files are read too; ranked by P_manta_meta)
 #
 # Environment:
 #   DBSNP     dbSNP VCF (local path or URL). Default: NCBI GRCh38 latest release.
 #             GRCh37: https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz
 #             A local copy is much faster than the URL; download it with
 #               curl -O <URL> && curl -O <URL>.tbi    (~30 GB, a few minutes)
-#   PVAL_COL  p-value column used to rank SNPs (default P_manta, as Step IV)
+#   PVAL_COL  p-value column used to rank SNPs (default P_manta, as Step IV);
+#             files without it are ranked by P_manta_meta (as Step VII)
 #
 # Example (all three strata of one run):
 #   DBSNP=/data/dbsnp/GCF_000001405.40.gz bash scripts/make_dbsnp_subset.sh \
@@ -52,13 +55,21 @@ cd "$tmp"   # a remote index (.tbi) is downloaded to the working directory
 tabix -l "$DBSNP" | awk '{c=$1; if (c ~ /^NC_0000[0-9][0-9]\./) {k=substr(c,8,2)+0; if(k==23)k="X"; if(k==24)k="Y"} else {k=c; sub(/^chr/,"",k)} print k"\t"c}' > chrmap.tsv
 awk -v OFS='\t' '$1!=$2 {print $2, $1}' chrmap.tsv > rename.tsv
 
-# Top-N positions of each merged file, ranked as in 04_postprocess.sh
+# Top-N positions of each file, ranked as in 04_postprocess.sh / 07b_meta_postprocess.R
 for f in "${MERGED[@]}"; do
-    col=$(head -1 "$f" | tr '\t' '\n' | grep -n "^${PVAL_COL}\$" | cut -d: -f1)
-    [ -n "$col" ] || { echo "ERROR: no ${PVAL_COL} column in $f" >&2; exit 1; }
-    awk -v col="$col" 'NR>1 && $col!="" && $col!="NA" && $col+0==$col' "$f" \
-        | sort -k"${col},${col}"g | awk -v n="$TOP_N" 'NR<=n {c=$1; sub(/^chr/,"",c); print c"\t"$2}'
-    echo "  $f: top $TOP_N taken" >&2
+    hdr=$(zcat -f "$f" | head -1) || true          # head closes the pipe early
+    col=""; pc=""
+    for pc in "${PVAL_COL}" P_manta_meta; do
+        col=$(echo "$hdr" | tr '\t' '\n' | grep -n "^${pc}\$" | cut -d: -f1 || true)
+        [ -n "$col" ] && break
+    done
+    [ -n "$col" ] || { echo "ERROR: no ${PVAL_COL} or P_manta_meta column in $f" >&2; exit 1; }
+    chr=$(echo "$hdr" | tr '\t' '\n' | grep -n '^CHR$' | cut -d: -f1)
+    pos=$(echo "$hdr" | tr '\t' '\n' | grep -n '^POS$' | cut -d: -f1)
+    zcat -f "$f" | awk -v col="$col" -v c="$chr" -v p="$pos" -v OFS='\t' \
+            'NR>1 && $col!="" && $col!="NA" && $col+0==$col {print $c, $p, $col}' \
+        | sort -k3,3g | awk -v n="$TOP_N" 'NR<=n {c=$1; sub(/^chr/,"",c); print c"\t"$2}'
+    echo "  $f: top $TOP_N by ${pc} taken" >&2
 done | sort -u > positions.tsv
 
 awk -v OFS='\t' 'NR==FNR{m[$1]=$2; next} ($1 in m){print m[$1], $2, $2}' chrmap.tsv positions.tsv \

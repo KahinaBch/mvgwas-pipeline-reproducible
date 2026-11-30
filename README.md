@@ -267,6 +267,14 @@ Options:
   24 workers: 4 min, about 20 GB for the main process; give the job ≥ 84 GB
 - Writes `meta_analysis/<stratum>/meta_manta.tsv.gz`: `P_manta_meta`, `P_wald_meta`
   (MANOVA-type), and BETA/SE/P per trait, for variants tested in ≥ `META_MIN_COHORTS` cohorts
+- Then, as Step IV for a cohort (`scripts/07b_meta_postprocess.R`, same plotting script and
+  thresholds): `top_<TOP_N_SNPS>_snps.tsv`, `top_<N>_snps_rsid.tsv` (rsID when one allele is the
+  dbSNP REF and the other an ALT, since the meta-analysis has no REF/ALT) and
+  `plots/{manhattan,qq,regional}_<label>.png`, ranked by `P_manta_meta`. The label is
+  `meta_<cohort labels joined by ->` (+ `_<stratum>`), or `META_RUN_LABEL`
+- An existing `meta_manta.tsv.gz` is reused (delete it to recompute), so running Step VII
+  again only redoes the top variants and plots. For the rsIDs, the dbSNP subset must include
+  the meta-analysis top variants: pass the `meta_manta.tsv.gz` files to `make_dbsnp_subset.sh` too
 - Fixed-effect: valid only if traits are on the same scale (same units and `TRANSFORMATION`)
   in every cohort, core covariates are the same, cohorts are independent, alleles align
   (A/T and C/G variants cannot be aligned by name) and `INTERACTION=none`. Check per-trait
@@ -389,6 +397,7 @@ bash   examples/snellius/run_snellius.sh check my.conf  # login node: steps I-II
 sbatch examples/snellius/run_snellius.sh run   my.conf --skip-test
 # after step III, on the login node (internet access), for the rsIDs of step IV:
 bash scripts/make_dbsnp_subset.sh /path/dbsnp_top1000.vcf.gz 1000 OUT/results{,_female,_male}/mvgwas_merged.tsv
+# for the meta-analysis plots too, after Step VII: add OUT/meta_analysis/*/meta_manta.tsv.gz
 ```
 
 Points that matter there:
