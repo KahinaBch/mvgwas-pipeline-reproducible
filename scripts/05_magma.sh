@@ -3,8 +3,14 @@
 # scripts/05_magma.sh  —  Step V (sub-step B): MAGMA gene & gene-set enrichment
 # =============================================================================
 #
-# Called from run.sh Step V for each stratum.
+# Called from run.sh Step V for each stratum, and from Step VII for the meta-analysis.
 # Usage:  bash scripts/05_magma.sh <stratum>   (stratum defaults to "combined")
+#         bash scripts/05_magma.sh <stratum> --input FILE --pval-col COL --id-col COL \
+#              --n-col COL --out-dir DIR --label NAME
+#   --input   results file with an rsID column instead of the stratum's merged file
+#   --n-col   per-SNP sample size column (magma ncol=N) instead of one N for all SNPs
+#   --out-dir folder for input/ output/ plots/ (default OUTPUT_DIR/magma/<stratum>)
+#   --label   name of the output files and plot titles (default RUN_NAME_<stratum>)
 #
 # Performs four sub-steps for each stratum:
 #   5M-1. Prepare MAGMA input files (snp_loc.txt, pval.txt) via 05_magma_prep.py
@@ -28,7 +34,20 @@ source "${SCRIPT_DIR}/lib/logger.sh"
 source "${SCRIPT_DIR}/lib/utils.sh"
 
 STRATUM="${1:-combined}"
+[ $# -gt 0 ] && shift
 STRATUM_UC=$(echo "${STRATUM}" | tr 'a-z' 'A-Z')
+IN_FILE=""; IN_PCOL=""; IN_IDCOL=""; IN_NCOL=""; OUT_BASE=""; LABEL=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --input)    IN_FILE="$2";  shift 2 ;;
+        --pval-col) IN_PCOL="$2";  shift 2 ;;
+        --id-col)   IN_IDCOL="$2"; shift 2 ;;
+        --n-col)    IN_NCOL="$2";  shift 2 ;;
+        --out-dir)  OUT_BASE="$2"; shift 2 ;;
+        --label)    LABEL="$2";    shift 2 ;;
+        *) die "05_magma.sh: unknown option '$1'" ;;
+    esac
+done
 
 # ── Re-read metadata from previous steps ─────────────────────────────────────
 META="${OUTPUT_DIR}/${RUN_NAME}_run_metadata.txt"
@@ -41,15 +60,17 @@ if [ -f "${META}" ]; then
 fi
 
 # ── Resolve stratum-specific merged results ───────────────────────────────────
-if [ "${STRATUM}" = "combined" ]; then
+if [ -n "${IN_FILE}" ]; then
+    STRATUM_MERGED="${IN_FILE}"
+elif [ "${STRATUM}" = "combined" ]; then
     eval "STRATUM_MERGED=\"\${MERGED_RESULTS:-}\""
 else
     eval "STRATUM_MERGED=\"\${MERGED_RESULTS_${STRATUM_UC}:-}\""
 fi
 
 if [ -z "${STRATUM_MERGED:-}" ] || [ ! -f "${STRATUM_MERGED}" ]; then
-    log_warn "  MAGMA [${STRATUM}]: merged results not found — skipping"
-    log_warn "  (expected key MERGED_RESULTS${STRATUM:+_${STRATUM_UC}} in metadata)"
+    log_warn "  MAGMA [${STRATUM}]: results file not found — skipping (${STRATUM_MERGED:-<unset>})"
+    [ -n "${IN_FILE}" ] || log_warn "  (expected key MERGED_RESULTS${STRATUM:+_${STRATUM_UC}} in metadata)"
     exit 0
 fi
 
@@ -88,14 +109,15 @@ log_info "  Gene-loc file: ${GENE_LOC}"
 log_info "  Ref bfile    : ${REF_BFILE}"
 
 # ── Directories ───────────────────────────────────────────────────────────────
-MAGMA_DIR="${OUTPUT_DIR}/magma/${STRATUM}"
+MAGMA_DIR="${OUT_BASE:-${OUTPUT_DIR}/magma/${STRATUM}}"
 MAGMA_INPUT="${MAGMA_DIR}/input"
 MAGMA_OUTPUT="${MAGMA_DIR}/output"
 MAGMA_PLOTS="${MAGMA_DIR}/plots"
 LOG_DIR="${OUTPUT_DIR}/logs"
 mkdir -p "${MAGMA_INPUT}" "${MAGMA_OUTPUT}" "${MAGMA_PLOTS}" "${LOG_DIR}"
 
-OUT_PREFIX="${MAGMA_OUTPUT}/${RUN_NAME}_${STRATUM}"
+LABEL="${LABEL:-${RUN_NAME}_${STRATUM}}"
+OUT_PREFIX="${MAGMA_OUTPUT}/${LABEL}"
 LOG_FILE="${LOG_DIR}/magma_${STRATUM}.log"
 
 log_section "[MAGMA] Stratum: ${STRATUM}"
@@ -104,9 +126,10 @@ log_section "[MAGMA] Stratum: ${STRATUM}"
 log_info "  [5M-1] Preparing MAGMA input files"
 python3 "${SCRIPT_DIR}/scripts/05_magma_prep.py" \
     --merged-results "${STRATUM_MERGED}" \
-    --pval-col       "${PVAL_COL:-P_manta}" \
+    --pval-col       "${IN_PCOL:-${PVAL_COL:-P_manta}}" \
     --snp-loc        "${MAGMA_INPUT}/snp_loc.txt" \
     --pval-out       "${MAGMA_INPUT}/pval.txt" \
+    ${IN_IDCOL:+--id-col "${IN_IDCOL}"} ${IN_NCOL:+--n-col "${IN_NCOL}"} \
     2>&1 | tee -a "${LOG_FILE}"
 
 N_SNPS=$(count_data_rows "${MAGMA_INPUT}/snp_loc.txt")
@@ -128,7 +151,10 @@ if [ -f "${STATS_FILE}" ]; then
 fi
 [ -z "${N_SAMPLES}" ] && N_SAMPLES="${MAGMA_SAMPLE_N:-}"
 
-if [ -n "${N_SAMPLES}" ] && [[ "${N_SAMPLES}" =~ ^[0-9]+$ ]] && [ "${N_SAMPLES}" -gt 0 ]; then
+if [ -n "${IN_NCOL}" ]; then
+    NOBS_ARG="ncol=N"    # per-SNP N, written by 05_magma_prep.py --n-col
+    log_info "  Sample size  : per SNP (column ${IN_NCOL})"
+elif [ -n "${N_SAMPLES}" ] && [[ "${N_SAMPLES}" =~ ^[0-9]+$ ]] && [ "${N_SAMPLES}" -gt 0 ]; then
     NOBS_ARG="nobs=${N_SAMPLES}"
     log_info "  Sample size  : N=${N_SAMPLES}"
 else
@@ -221,7 +247,7 @@ if [ "${DRY_RUN:-false}" = "false" ] && [ -f "${GENES_OUT}" ]; then
         --output-prefix "${OUT_PREFIX}" \
         --plots-dir     "${MAGMA_PLOTS}" \
         --gene-loc      "${GENE_LOC}" \
-        --run-name      "${RUN_NAME}_${STRATUM}" \
+        --run-name      "${LABEL}" \
         2>&1 | tee -a "${LOG_DIR}/magma_visualize_${STRATUM}.log"
     log_ok "  [5M-5] Plots saved to ${MAGMA_PLOTS}/"
 elif [ "${DRY_RUN:-false}" = "true" ]; then
@@ -230,13 +256,15 @@ else
     log_warn "  [5M-5] genes.out not found — skipping visualization"
 fi
 
-# ── Export paths to metadata ──────────────────────────────────────────────────
-TAG="${STRATUM_UC:+_${STRATUM_UC}}"
-{
-    echo "MAGMA_GENES_OUT${TAG}=${GENES_OUT}"
-    echo "MAGMA_PLOTS_DIR${TAG}=${MAGMA_PLOTS}"
-    echo "MAGMA_OUTPUT_DIR${TAG}=${MAGMA_OUTPUT}"
-} >> "${META}"
+# ── Export paths to metadata (cohort runs; Step VII records its own) ─────────
+if [ -z "${IN_FILE}" ]; then
+    TAG="${STRATUM_UC:+_${STRATUM_UC}}"
+    {
+        echo "MAGMA_GENES_OUT${TAG}=${GENES_OUT}"
+        echo "MAGMA_PLOTS_DIR${TAG}=${MAGMA_PLOTS}"
+        echo "MAGMA_OUTPUT_DIR${TAG}=${MAGMA_OUTPUT}"
+    } >> "${META}"
+fi
 
 log_ok "  MAGMA complete [stratum: ${STRATUM}]"
 log_info "  Gene results  : ${GENES_OUT}"

@@ -10,6 +10,8 @@
 # then, as Step IV for a cohort: top_<N>_snps.tsv, top_<N>_snps_rsid.tsv and
 # plots/{manhattan,qq,regional}_<label>.png (07b_meta_postprocess.R). An existing
 # meta_manta.tsv.gz is reused, so rerunning Step VII only redoes the plots.
+# Then, as Step V: GWAS Catalog lookup of the lead loci (gwas_catalog/) and MAGMA
+# gene and gene-set analysis (magma/), unless META_SKIP_ENRICHMENT=true.
 # Only summary files are read: no individual-level data leaves a cohort run.
 # =============================================================================
 set -euo pipefail
@@ -49,7 +51,7 @@ fi
 
 # ── 7B. One meta-analysis per stratum present in every cohort ────────────────
 read -ra STRATA_ARR <<< "${STRATA:-combined}"
-N_DONE=0
+N_DONE=0; DONE_STRATA=(); DONE_DIRS=(); DONE_LBLS=()
 for STRATUM in "${STRATA_ARR[@]}"; do
     log_section "[Step VII] Stratum: ${STRATUM}"
     SS=(); RC=(); OK=true
@@ -125,8 +127,73 @@ for STRATUM in "${STRATA_ARR[@]}"; do
         if [ -f "${p}" ]; then log_ok "  ${t}: ${p}"; else log_warn "  ${t} plot not found — see ${MLOG}"; fi
     done
     echo "META_PLOTS_${STRATUM_UC}=${OUT_DIR}/plots" >> "${META}"
+    DONE_STRATA+=("${STRATUM}"); DONE_DIRS+=("${OUT_DIR}"); DONE_LBLS+=("${META_LBL}")
     N_DONE=$((N_DONE + 1))
 done
 
 [ "${N_DONE}" -gt 0 ] || die "Step VII: no stratum could be meta-analysed (see warnings above)."
 record_stat "meta_strata" "${N_DONE}"
+
+# ── 7D–7E. Enrichment, as Step V for a cohort: GWAS Catalog + MAGMA ─────────
+# META_SKIP_ENRICHMENT=true skips both. Each part is skipped with a warning when
+# its reference files are not configured (GWAS_CATALOG_FILE; MAGMA_REF_DIR and
+# DBSNP_FULL_VCF, the full dbSNP for genome-wide rsIDs).
+if [ "${META_SKIP_ENRICHMENT:-false}" = "true" ]; then
+    log_info "  Enrichment skipped (META_SKIP_ENRICHMENT=true)"
+else
+    log_section "[Step VII] Enrichment: GWAS Catalog + MAGMA"
+    for i in "${!DONE_STRATA[@]}"; do
+        s="${DONE_STRATA[$i]}"; d="${DONE_DIRS[$i]}"; l="${DONE_LBLS[$i]}"
+        if [ -n "${GWAS_CATALOG_FILE:-}" ] && [ -f "${GWAS_CATALOG_FILE}" ]; then
+            run_cmd "  [7D] GWAS Catalog [${s}]" \
+                python3 "${SCRIPT_DIR}/scripts/05_gwas_catalog.py" \
+                --top-snps   "${d}/top_${TOP_N_SNPS:-1000}_snps_rsid.tsv" \
+                --catalog    "${GWAS_CATALOG_FILE}" \
+                --output-dir "${d}/gwas_catalog" \
+                --run-name   "${l}" \
+                --stratum    "${s}" \
+                --pval-col   P_manta_meta \
+                --top-n      "${GWAS_CATALOG_TOP_N:-20}" \
+                --clump-kb   "${GWAS_CATALOG_CLUMP_KB:-500}" \
+                --window-kb  "${GWAS_CATALOG_WINDOW_KB:-500}" \
+                2>&1 | tee -a "${OUTPUT_DIR}/logs/meta_gwas_catalog_${s}.log"
+            echo "META_GWAS_CATALOG_$(echo "${s}" | tr 'a-z' 'A-Z')=${d}/gwas_catalog/gwas_catalog_${s}.md" >> "${META}"
+        else
+            log_warn "  [7D] GWAS_CATALOG_FILE not set or not found — GWAS Catalog skipped"
+        fi
+    done
+
+    if [ -z "${MAGMA_REF_DIR:-}" ] || [ ! -d "${MAGMA_REF_DIR}" ]; then
+        log_warn "  [7E] MAGMA_REF_DIR not set or not found — MAGMA skipped"
+    elif [ -z "${DBSNP_FULL_VCF:-}" ] || [ ! -f "${DBSNP_FULL_VCF}" ]; then
+        log_warn "  [7E] DBSNP_FULL_VCF (full dbSNP, for genome-wide rsIDs) not set or not found — MAGMA skipped"
+    else
+        # Genome-wide rsIDs for all strata in one pass over dbSNP (reused if present)
+        IN=(); OUT=()
+        for i in "${!DONE_STRATA[@]}"; do
+            f="${DONE_DIRS[$i]}/magma/meta_rsid.tsv.gz"
+            [ -s "${f}" ] && continue
+            IN+=("${DONE_DIRS[$i]}/meta_manta.tsv.gz"); OUT+=("${f}")
+        done
+        if [ "${#IN[@]}" -gt 0 ]; then
+            run_cmd "  [7E] Genome-wide rsIDs from ${DBSNP_FULL_VCF}" \
+                Rscript "${SCRIPT_DIR}/scripts/07c_meta_rsid.R" \
+                --inputs  "$(IFS=,; echo "${IN[*]}")" \
+                --outputs "$(IFS=,; echo "${OUT[*]}")" \
+                --dbsnp   "${DBSNP_FULL_VCF}" \
+                --threads "${SLURM_CPUS_PER_TASK:-4}" \
+                2>&1 | tee -a "${OUTPUT_DIR}/logs/meta_magma_rsid.log"
+        fi
+        for i in "${!DONE_STRATA[@]}"; do
+            s="${DONE_STRATA[$i]}"; d="${DONE_DIRS[$i]}"
+            run_cmd "  [7E] MAGMA [${s}]" \
+                bash "${SCRIPT_DIR}/scripts/05_magma.sh" "${s}" \
+                --input    "${d}/magma/meta_rsid.tsv.gz" \
+                --pval-col P_manta_meta --id-col rsID --n-col N \
+                --out-dir  "${d}/magma" \
+                --label    "${DONE_LBLS[$i]}" \
+                2>&1 | tee -a "${OUTPUT_DIR}/logs/meta_magma_${s}.log"
+            echo "META_MAGMA_DIR_$(echo "${s}" | tr 'a-z' 'A-Z')=${d}/magma" >> "${META}"
+        done
+    fi
+fi

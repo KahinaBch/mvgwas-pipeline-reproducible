@@ -313,6 +313,7 @@ if should_run_step 5; then
                 log_info "  [5A] GWAS Catalog mapping [${STRATUM}]"
                 python3 "${SCRIPT_DIR}/scripts/05_gwas_catalog.py" \
                     --top-snps   "${_TOP_FILE}" \
+                    --catalog    "${GWAS_CATALOG_FILE:-}" \
                     --output-dir "${CATALOG_DIR}" \
                     --run-name   "${RUN_NAME}" \
                     --stratum    "${STRATUM}" \

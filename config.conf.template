@@ -128,13 +128,23 @@ GENOME_BUILD="GRCh38"
 #   GRCh37: https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz
 DBSNP_VCF=""
 
+# Full dbSNP VCF (the ~30 GB file above, + .tbi), for genome-wide rsIDs of the
+# meta-analysis: MAGMA (Step VII) matches every SNP by rsID, not only the top N.
+DBSNP_FULL_VCF=""
+
 # ── Enrichment analysis (Step V) ────────────────────────────────────────────
 # Set to true to SKIP the GWAS Catalog mapping + MAGMA gene enrichment step.
 # By default (false) the step runs automatically after post-processing.
 SKIP_ENRICHMENT=false
 
+# Same for Step VII (GWAS Catalog + MAGMA on the meta-analysis); uses the keys below.
+META_SKIP_ENRICHMENT=false
+
 # ── GWAS Catalog options ──────────────────────────────────────────────────────
-# Number of top lead SNPs (one per locus) to query in the EBI GWAS Catalog.
+# Local GWAS Catalog release (the old EBI REST API was retired). Download once:
+#   https://ftp.ebi.ac.uk/pub/databases/gwas/releases/latest/gwas-catalog-associations_ontology-annotated-full.zip
+GWAS_CATALOG_FILE=""
+# Number of top lead SNPs (one per locus) to look up in the GWAS Catalog.
 GWAS_CATALOG_TOP_N=20
 # Locus clumping window — SNPs within this distance on the same chr are merged
 # into one locus and only the lead (lowest-P) SNP is queried. (kb)

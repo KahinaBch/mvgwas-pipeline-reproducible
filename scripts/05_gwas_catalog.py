@@ -5,13 +5,20 @@
 For each stratum's rsID-annotated top SNPs:
   1. Cluster SNPs into loci (same CHR, within --clump-kb of each other)
   2. Pick lead SNP per locus (lowest p-value)
-  3. Query EBI GWAS Catalog REST API for exact SNP → direct associations
-  4. Query gene-region context (±--window-kb around lead SNP) → nearby catalog hits
+  3. Look up the lead SNP in a local GWAS Catalog release → direct associations
+  4. Look up catalog SNPs within ±--window-kb of the lead SNP → nearby catalog hits
   5. Write a Markdown report + TSV summary to --output-dir
+
+The catalog is a local file (the EBI REST API used before, v1, was retired in
+2025; v2 has no position-range search). Download once, e.g.
+  https://ftp.ebi.ac.uk/pub/databases/gwas/releases/latest/gwas-catalog-associations_ontology-annotated-full.zip
+(.zip, .tsv or .tsv.gz; GRCh38 positions). One pass over the file, keeping only
+rows that match a lead SNP or fall in one of its windows.
 
 Usage:
   python3 05_gwas_catalog.py \\
       --top-snps   results/top_1000_snps_rsid.tsv \\
+      --catalog    gwas-catalog-associations_ontology-annotated-full.zip \\
       --output-dir gwas_catalog/combined \\
       --run-name   my_run \\
       --stratum    combined \\
@@ -23,25 +30,17 @@ Usage:
 
 import argparse
 import csv
-import json
+import gzip
+import io
 import math
 import os
+import re
 import sys
 import time
-from urllib.request import urlopen, Request
-from urllib.error import HTTPError, URLError
+import zipfile
 
-# EBI GWAS Catalog REST endpoints
-_CATALOG_SNP_ASSOC = (
-    "https://www.ebi.ac.uk/gwas/rest/api/singleNucleotidePolymorphisms"
-    "/{rsid}/associations?projection=associationBySnp&size=50&page=0"
-)
-_CATALOG_REGION = (
-    "https://www.ebi.ac.uk/gwas/rest/api/singleNucleotidePolymorphisms"
-    "/search/findByChromosomeBetweenLocations"
-    "?chrom={chrom}&startLocation={start}&endLocation={end}&size=200&page=0"
-)
-API_PAUSE = 0.6   # seconds between requests (be polite to EBI servers)
+csv.field_size_limit(sys.maxsize)
+_ID_SPLIT = re.compile(r"\s*(?:;|,|\sx\s)\s*")   # "rs1; rs2", "rs1 x rs2" (haplotypes, interactions)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -50,6 +49,8 @@ def parse_args():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--top-snps",   required=True,
                     help="rsID-annotated top SNPs TSV (output of Step IV)")
+    ap.add_argument("--catalog",    default="",
+                    help="GWAS Catalog associations file (.zip, .tsv or .tsv.gz)")
     ap.add_argument("--output-dir", required=True,
                     help="Directory to write the markdown report and TSV")
     ap.add_argument("--run-name",   required=True)
@@ -66,42 +67,72 @@ def parse_args():
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-def api_get(url: str) -> dict | None:
-    """GET JSON from url with retries; returns None on HTTP 404 or network error."""
-    time.sleep(API_PAUSE)
-    req = Request(url, headers={"Accept": "application/json",
-                                "User-Agent": "mvgwas-pipeline/1.0 (research)"})
-    for attempt in range(3):
-        try:
-            with urlopen(req, timeout=30) as resp:
-                return json.loads(resp.read().decode())
-        except HTTPError as e:
-            if e.code == 404:
-                return None
-            if e.code in (429, 503):
-                wait = (attempt + 1) * 10
-                print(f"    Rate-limited (HTTP {e.code}), waiting {wait}s …",
-                      file=sys.stderr, flush=True)
-                time.sleep(wait)
-                continue
-            print(f"    HTTP {e.code} for {url}", file=sys.stderr)
-            return None
-        except URLError as e:
-            print(f"    URL error: {e}", file=sys.stderr)
-            if attempt < 2:
-                time.sleep(5)
-                continue
-            return None
-    return None
+def open_catalog(path: str) -> tuple[io.TextIOBase, str]:
+    """Open the catalog TSV (inside a .zip, gzipped or plain); also return a release label."""
+    if path.endswith(".zip"):
+        z = zipfile.ZipFile(path)
+        info = next(i for i in z.infolist() if i.filename.endswith(".tsv"))
+        label = f"{info.filename} ({'%04d-%02d-%02d' % info.date_time[:3]})"
+        return io.TextIOWrapper(z.open(info), encoding="utf-8", errors="replace"), label
+    label = f"{os.path.basename(path)} ({time.strftime('%Y-%m-%d', time.localtime(os.path.getmtime(path)))})"
+    if path.endswith(".gz"):
+        return gzip.open(path, "rt", encoding="utf-8", errors="replace"), label
+    return open(path, encoding="utf-8", errors="replace"), label
 
 
-def check_connectivity() -> bool:
-    """Quick check that the EBI GWAS Catalog API is reachable."""
+def _float(x) -> float:
     try:
-        urlopen("https://www.ebi.ac.uk/gwas/rest/api", timeout=10)
-        return True
-    except Exception:
-        return False
+        return float(x)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def scan_catalog(path: str, leads: list[dict], window_kb: float) -> tuple[list, list, str]:
+    """One pass over the catalog. For each lead {rsid, chr, pos} return its direct
+    associations (same rsID) and the catalog SNPs within ±window_kb (by GRCh38 CHR_POS)."""
+    w = int(window_kb * 1000)
+    by_rsid: dict[str, list[int]] = {}
+    by_chr: dict[str, list[tuple[int, int, int]]] = {}
+    for i, l in enumerate(leads):
+        if l["rsid"].startswith("rs"):
+            by_rsid.setdefault(l["rsid"], []).append(i)
+        by_chr.setdefault(l["chr"], []).append((i, l["pos"] - w, l["pos"] + w))
+    direct = [[] for _ in leads]
+    region = [{} for _ in leads]
+
+    fh, label = open_catalog(path)
+    with fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            ids  = [s for s in _ID_SPLIT.split((row.get("SNPS") or "").strip()) if s]
+            chrs = _ID_SPLIT.split((row.get("CHR_ID") or "").strip())
+            poss = _ID_SPLIT.split((row.get("CHR_POS") or "").strip())
+            trait = (row.get("MAPPED_TRAIT") or "").strip() or (row.get("DISEASE/TRAIT") or "?").strip()
+            # -log10 p: P-VALUE underflows to 0 for the strongest hits (e.g. 1E-400)
+            p = _float(row.get("PVALUE_MLOG"))
+            if math.isnan(p):
+                pv = _float(row.get("P-VALUE"))
+                p = -math.log10(pv) if pv > 0 else float("nan")
+            assoc = {"trait": trait, "pvalue": p, "pmid": row.get("PUBMEDID") or "?",
+                     "gcst": row.get("STUDY ACCESSION") or "?", "gene": row.get("MAPPED_GENE") or ""}
+            for s in set(ids):
+                for i in by_rsid.get(s, ()):
+                    direct[i].append(assoc)
+            if len(chrs) == len(poss):
+                for k, (c, ps) in enumerate(zip(chrs, poss)):
+                    if c not in by_chr or not ps.isdigit():
+                        continue
+                    pos = int(ps)
+                    rs = ids[k] if len(ids) == len(chrs) else (ids[0] if ids else "?")
+                    for i, lo, hi in by_chr[c]:
+                        if lo <= pos <= hi:
+                            h = region[i].setdefault(rs, {"rsid": rs, "pos": pos, "n_assoc": 0,
+                                                          "best_p": float("-inf"), "trait": trait})
+                            h["n_assoc"] += 1
+                            if p > h["best_p"]:          # largest -log10 p = strongest
+                                h["best_p"], h["trait"] = p, trait
+    for d in direct:
+        d.sort(key=lambda a: -a["pvalue"] if not math.isnan(a["pvalue"]) else float("inf"))
+    return direct, [list(r.values()) for r in region], label
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -121,7 +152,8 @@ def load_top_snps(path: str, pval_col: str) -> tuple[list, str | None, str | Non
         header = reader.fieldnames or []
         chr_col = _detect_col(header, ["CHR", "CHROM", "#CHROM", "chromosome"])
         pos_col = _detect_col(header, ["POS", "BP", "POSITION", "start"])
-        id_col  = _detect_col(header, ["ID", "RSID", "RS_ID", "SNP", "variant_id"])
+        # rsID first: Step IV tables also have ID = CHR:POS, which is not an rsID
+        id_col  = _detect_col(header, ["RSID", "RS_ID", "SNP", "ID", "variant_id"])
         # Detect the actual pval column name (case-insensitive partial match as fallback)
         pval_col_actual = _detect_col(header, [pval_col]) or \
             next((h for h in header if pval_col.lower() in h.lower()), None)
@@ -167,65 +199,16 @@ def clump_loci(rows: list, chr_col: str, pos_col: str,
     return loci
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-def query_direct(rsid: str) -> list[dict]:
-    """Query GWAS Catalog for exact SNP associations. Returns list of assoc dicts."""
-    if not rsid or not rsid.startswith("rs"):
-        return []
-    data = api_get(_CATALOG_SNP_ASSOC.format(rsid=rsid))
-    if data is None:
-        return []
+def _fmt_p(mlog) -> str:
+    """Catalog p-values are kept as -log10 p (no underflow for e.g. 1E-400)."""
     try:
-        assocs = data["_embedded"]["associations"]
-    except (KeyError, TypeError):
-        return []
-    results = []
-    for a in assocs:
-        try:
-            efo = a.get("efoTraits") or a.get("reportedGenes") or []
-            trait = efo[0].get("trait", "?") if efo else "?"
-        except (IndexError, TypeError, KeyError):
-            trait = "?"
-        pval  = a.get("pvalue", "?")
-        study = a.get("study") or {}
-        pub   = study.get("publicationInfo") or {}
-        pmid  = pub.get("pubmedId", "?")
-        gcst  = study.get("accessionId", "?")
-        results.append({"trait": trait, "pvalue": pval, "pmid": pmid, "gcst": gcst})
-    return results
-
-
-def query_region(chrom: str, pos: int, window_kb: float) -> list[dict]:
-    """Query GWAS Catalog for any variants in ±window_kb window."""
-    start = max(1, pos - int(window_kb * 1000))
-    end   = pos + int(window_kb * 1000)
-    data  = api_get(_CATALOG_REGION.format(chrom=chrom, start=start, end=end))
-    if data is None:
-        return []
-    try:
-        snps_raw = data["_embedded"]["singleNucleotidePolymorphisms"]
-    except (KeyError, TypeError):
-        return []
-    hits = []
-    for snp in snps_raw:
-        rs    = snp.get("rsId", "?")
-        locs  = snp.get("locations") or []
-        bp    = locs[0].get("chromosomePosition", "?") if locs else "?"
-        n_ass = len(snp.get("associations", []))
-        hits.append({"rsid": rs, "pos": bp, "n_assoc": n_ass})
-    return hits
-
-
-def _fmt_p(pval) -> str:
-    try:
-        v = float(pval)
-        if v <= 0:
+        x = -float(mlog)
+        if math.isnan(x) or math.isinf(x):
             return "?"
-        exp = int(math.floor(math.log10(v)))
-        m   = v / 10 ** exp
-        return f"{m:.2f} × 10<sup>{exp}</sup>"
+        exp = int(math.floor(x))
+        return f"{10 ** (x - exp):.2f} × 10<sup>{exp}</sup>"
     except Exception:
-        return str(pval)
+        return str(mlog)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -236,10 +219,9 @@ def run(args):
         print(f"ERROR: top SNPs file not found: {args.top_snps}", file=sys.stderr)
         sys.exit(1)
 
-    # ── Check connectivity ────────────────────────────────────────────────────
-    print("Checking EBI GWAS Catalog connectivity …", flush=True)
-    if not check_connectivity():
-        print("WARNING: EBI GWAS Catalog appears unreachable. "
+    # ── Catalog file ──────────────────────────────────────────────────────────
+    if not args.catalog or not os.path.isfile(args.catalog):
+        print(f"WARNING: GWAS Catalog file not found ('{args.catalog}'); set GWAS_CATALOG_FILE. "
               "Writing a placeholder report.", file=sys.stderr)
         _write_offline_report(args)
         return
@@ -260,7 +242,7 @@ def run(args):
     loci = loci[:args.top_n]
     print(f"  {len(loci)} distinct loci (clumped at {args.clump_kb:.0f} kb)", flush=True)
 
-    # ── Query GWAS Catalog ────────────────────────────────────────────────────
+    # ── Look up the lead SNPs in the catalog (one pass over the file) ─────────
     results = []
     for i, locus in enumerate(loci):
         lead  = locus["lead"]
@@ -272,22 +254,17 @@ def run(args):
         except (ValueError, TypeError):
             pos = 0
         pval = lead["_pval"]
-
-        print(f"  [{i+1:2d}/{len(loci)}] {rsid:<15}  CHR{chrom}:{pos:,}  "
+        print(f"  [{i+1:2d}/{len(loci)}] {rsid or '(no rsID)':<15}  CHR{chrom}:{pos:,}  "
               f"P={pval:.2e}", flush=True)
+        results.append({"rsid": rsid, "chr": chrom, "pos": pos, "pval": pval,
+                        "n_locus": len(locus["snps"])})
 
-        direct      = query_direct(rsid)
-        region_hits = query_region(chrom, pos, args.window_kb)
-
-        results.append({
-            "rsid":         rsid,
-            "chr":          chrom,
-            "pos":          pos,
-            "pval":         pval,
-            "n_locus":      len(locus["snps"]),
-            "direct":       direct,
-            "region_hits":  region_hits,
-        })
+    print(f"Scanning GWAS Catalog: {args.catalog}", flush=True)
+    direct, region, args.catalog_label = scan_catalog(args.catalog, results, args.window_kb)
+    for r, d, g in zip(results, direct, region):
+        r["direct"], r["region_hits"] = d, g
+    print(f"  release {args.catalog_label}: {sum(1 for d in direct if d)} of {len(results)} "
+          f"lead SNPs have direct associations", flush=True)
 
     # ── Write TSV ─────────────────────────────────────────────────────────────
     tsv_path = os.path.join(args.output_dir,
@@ -317,8 +294,10 @@ def _write_offline_report(args):
                            f"gwas_catalog_{args.stratum}.md")
     with open(md_path, "w") as fh:
         fh.write(f"# GWAS Catalog Mapping — {args.run_name} ({args.stratum})\n\n")
-        fh.write(f"> **WARNING:** EBI GWAS Catalog API was not reachable on "
-                 f"{time.strftime('%Y-%m-%d')}. Re-run with internet access.\n\n")
+        fh.write(f"> **WARNING:** GWAS Catalog file not found (`{args.catalog}`). Download "
+                 "`gwas-catalog-associations_ontology-annotated-full.zip` from "
+                 "https://ftp.ebi.ac.uk/pub/databases/gwas/releases/latest/ and set "
+                 "`GWAS_CATALOG_FILE` in the config.\n\n")
     print(f"  Placeholder report → {md_path}", flush=True)
 
 
@@ -343,16 +322,15 @@ def _write_md_report(args, results: list[dict]):
         fh.write("## Method\n\n")
         fh.write(
             f"Top {args.top_n} lead SNPs (one per locus, clumped at "
-            f"{args.clump_kb:.0f} kb) were queried against the "
-            f"[EBI GWAS Catalog](https://www.ebi.ac.uk/gwas) REST API:\n\n"
+            f"{args.clump_kb:.0f} kb) were looked up in a local release of the "
+            f"[EBI GWAS Catalog](https://www.ebi.ac.uk/gwas): `{args.catalog_label}`\n\n"
         )
         fh.write(
-            "1. **Direct SNP lookup** via "
-            "`/gwas/rest/api/singleNucleotidePolymorphisms/{rsid}/associations`  \n"
+            "1. **Direct SNP lookup**: catalog associations whose `SNPS` include the lead rsID  \n"
         )
         fh.write(
-            f"2. **Region context** via the region endpoint (±{args.window_kb:.0f} kb "
-            "around each lead SNP) — captures prior associations at nearby loci.\n\n"
+            f"2. **Region context**: catalog SNPs within ±{args.window_kb:.0f} kb of the lead "
+            "SNP (GRCh38 `CHR_POS`) — captures prior associations at nearby loci.\n\n"
         )
         fh.write("---\n\n")
 
@@ -413,17 +391,13 @@ def _write_md_report(args, results: list[dict]):
                     "has no prior GWAS Catalog entry.\n\n"
                 )
             if r["region_hits"]:
-                top_region = sorted(
-                    r["region_hits"],
-                    key=lambda x: x.get("n_assoc", 0),
-                    reverse=True
-                )[:5]
+                top_region = sorted(r["region_hits"], key=lambda x: -x["best_p"])[:5]
                 fh.write(
-                    f"**Top nearby catalog variants (±{args.window_kb:.0f} kb):**  \n"
+                    f"**Strongest nearby catalog variants (±{args.window_kb:.0f} kb):**  \n"
                 )
                 for h in top_region:
-                    fh.write(f"- {h['rsid']} (pos {h['pos']}, "
-                             f"{h['n_assoc']} assoc)  \n")
+                    fh.write(f"- {h['rsid']} (pos {h['pos']:,}, {h['n_assoc']} assoc; "
+                             f"strongest: {h['trait']}, P = {_fmt_p(h['best_p'])})  \n")
                 fh.write("\n")
 
         # ── Summary table ─────────────────────────────────────────────────────
@@ -443,8 +417,8 @@ def _write_md_report(args, results: list[dict]):
             )
         fh.write("\n")
         fh.write(
-            f"*Queried: EBI GWAS Catalog (https://www.ebi.ac.uk/gwas), "
-            f"accessed {time.strftime('%Y-%m-%d')}*  \n"
+            f"*Source: EBI GWAS Catalog (https://www.ebi.ac.uk/gwas), local release "
+            f"{args.catalog_label}*  \n"
         )
         fh.write(
             f"*Genome assembly: GRCh38, "

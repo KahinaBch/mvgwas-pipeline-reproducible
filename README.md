@@ -232,14 +232,19 @@ Options:
 
 #### 5A — GWAS Catalog mapping
 - Clusters top SNPs into loci (configurable clumping window, default 500 kb per chr)
-- Picks the lead SNP (lowest p-value) per locus and queries the [EBI GWAS Catalog](https://www.ebi.ac.uk/gwas) REST API:
+- Picks the lead SNP (lowest p-value) per locus and looks it up in a local release of the
+  [EBI GWAS Catalog](https://www.ebi.ac.uk/gwas) (`GWAS_CATALOG_FILE`, e.g.
+  `gwas-catalog-associations_ontology-annotated-full.zip` from
+  https://ftp.ebi.ac.uk/pub/databases/gwas/releases/latest/; the old REST API was retired):
   - **Direct SNP associations** — whether the exact rsID has ever been reported
-  - **Region context** — any catalog variants within ±500 kb (biological context)
-- Writes a per-stratum Markdown report + TSV summary to `gwas_catalog/<stratum>/`
-- Handles offline / rate-limited scenarios gracefully (writes a placeholder report)
+  - **Region context** — catalog variants within ±500 kb (GRCh38), with their strongest trait
+- Writes a per-stratum Markdown report + TSV summary to `gwas_catalog/<stratum>/`; the report
+  names the catalog release. Without the file it writes a placeholder report
 
 #### 5B — MAGMA gene & gene-set enrichment
-- Prepares MAGMA input files (SNP-location + p-value) from the merged results
+- Prepares MAGMA input files (SNP-location + p-value) from the merged results. MAGMA matches
+  SNPs by rsID, so this needs an rsID per variant (the cohort merged files have `CHR:POS` IDs;
+  Step VII builds genome-wide rsIDs for the meta-analysis, see below)
 - Annotates SNPs → genes (`magma --annotate`, default ±10 kb window)
 - Runs the gene-based association test (`snp-wise=mean` model)
 - Optionally runs gene-set analyses against three MSigDB collections
@@ -276,6 +281,13 @@ Options:
   again only redoes the top variants and plots. With `--resume` (always on in
   `run_snellius.sh run`) first delete `OUTPUT_DIR/.checkpoints/step_7.done`, or the step is skipped. For the rsIDs, the dbSNP subset must include
   the meta-analysis top variants: pass the `meta_manta.tsv.gz` files to `make_dbsnp_subset.sh` too
+- Then, as Step V (unless `META_SKIP_ENRICHMENT=true`), in `meta_analysis/<stratum>/`:
+  - `gwas_catalog/`: lead loci looked up in `GWAS_CATALOG_FILE` (same script as Step V)
+  - `magma/`: MAGMA gene and gene-set analysis (same script as Step V, per-SNP N with
+    `ncol=N`). Needs `MAGMA_PATH`, `MAGMA_REF_DIR`, `MAGMA_GENESETS_DIR` and
+    `DBSNP_FULL_VCF`, the full dbSNP: `scripts/07c_meta_rsid.R` gives every variant the rsID
+    of the dbSNP record carrying its two alleles (one pass over dbSNP for all strata,
+    reused afterwards as `magma/meta_rsid.tsv.gz`)
 - Fixed-effect: valid only if traits are on the same scale (same units and `TRANSFORMATION`)
   in every cohort, core covariates are the same, cohorts are independent, alleles align
   (A/T and C/G variants cannot be aligned by name) and `INTERACTION=none`. Check per-trait
@@ -304,6 +316,7 @@ SEX_FEMALE_CODE=""            # e.g. 2, F, female (auto-detected if empty)
 
 # === Enrichment analysis (Step V) ===
 SKIP_ENRICHMENT=false         # true to skip GWAS Catalog + MAGMA entirely
+GWAS_CATALOG_FILE=""          # local GWAS Catalog release (.zip / .tsv / .tsv.gz)
 GWAS_CATALOG_TOP_N=20         # top lead SNPs to query
 MAGMA_PATH=""                 # path to magma binary (auto-detect if empty)
 MAGMA_REF_DIR=""              # dir with NCBI38.gene.loc + g1000_eur.*
