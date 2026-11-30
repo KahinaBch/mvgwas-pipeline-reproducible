@@ -258,9 +258,13 @@ Options:
 - Reads the Step IV exports of every cohort run listed in `META_INPUTS` (comma-separated
   `OUTPUT_DIR`s; only summary files are read) and checks they share one genome build
 - Per stratum present in every cohort: aligns alleles, pools each trait's BETA by
-  inverse-variance weighting (as METAL `SCHEME STDERR`), pools the residual correlation R
-  weighted by N, and rebuilds MANTA's statistic on the pooled betas:
-  T = Σ β̄ⱼ², null distribution Σ λᵢ χ²₁ with λ = eigenvalues of D̄RD̄ (D̄ = pooled SEs)
+  inverse-variance weighting (as METAL `SCHEME STDERR`), and rebuilds MANTA's statistic on
+  the pooled betas: T = Σ β̄ⱼ², null distribution Σ λᵢ χ²₁ with λ = eigenvalues of the exact
+  covariance of the pooled betas, C = Σₖ AₖRₖAₖ (Aₖ = diag(1 / (SEₖ·Σₖ1/SEₖ²)), Rₖ = cohort k's
+  residual correlation). Each cohort keeps its own R: a single pooled R inflated the test
+  (λ 1.06–1.12 for ALFA + AMYPAD, whose R differ by up to 0.73)
+- Parallel: `--cores` (default `SLURM_CPUS_PER_TASK`). Two cohorts, 2.9 M variants, 30 traits,
+  24 workers: 4 min, about 20 GB for the main process; give the job ≥ 84 GB
 - Writes `meta_analysis/<stratum>/meta_manta.tsv.gz`: `P_manta_meta`, `P_wald_meta`
   (MANOVA-type), and BETA/SE/P per trait, for variants tested in ≥ `META_MIN_COHORTS` cohorts
 - Fixed-effect: valid only if traits are on the same scale (same units and `TRANSFORMATION`)
