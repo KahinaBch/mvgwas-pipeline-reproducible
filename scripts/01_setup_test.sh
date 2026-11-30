@@ -111,8 +111,8 @@ if git -C "${PIPELINE_DIR}" rev-parse --abbrev-ref HEAD &>/dev/null; then
     NF_BRANCH=$(git -C "${PIPELINE_DIR}" rev-parse --abbrev-ref HEAD)
     NF_COMMIT=$(git -C "${PIPELINE_DIR}" rev-parse --short HEAD)
     log_info "  Branch : ${NF_BRANCH}  (commit: ${NF_COMMIT})"
-    if [ "${NF_BRANCH}" != "${PIPELINE_BRANCH:-kb/dsl2-conversion}" ]; then
-        log_warn "  Expected branch '${PIPELINE_BRANCH:-kb/dsl2-conversion}' but found '${NF_BRANCH}'. Verify this is correct."
+    if [ "${NF_BRANCH}" != "${PIPELINE_BRANCH:-dsl2-conversion}" ]; then
+        log_warn "  Expected branch '${PIPELINE_BRANCH:-dsl2-conversion}' but found '${NF_BRANCH}'. Verify this is correct."
     else
         log_ok "  Correct branch: ${NF_BRANCH}"
     fi

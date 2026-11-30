@@ -1,13 +1,13 @@
 # mvgwas-pipeline
 
 An automated, reproducible pipeline wrapper for
-[KahinaBch/mvgwas-nf](https://github.com/KahinaBch/mvgwas-nf) (branch `kb/dsl2-conversion`).
+[KahinaBch/mvgwas-nf](https://github.com/KahinaBch/mvgwas-nf) (branch `dsl2-conversion`).
 
 Performs six sequential steps: environment setup → input QC → chromosome-parallel GWAS
 execution → post-processing (top SNPs, rsID, Manhattan/QQ/Regional plots) →
 enrichment analysis (GWAS Catalog mapping + MAGMA gene/gene-set test) → report generation,
 plus an optional seventh: a MANTA meta-analysis across cohorts from per-trait summary
-statistics (needs the mvgwas-nf branch `per-trait-stats`).
+statistics (needs mvgwas-nf with the `--pt` option: `dsl2-conversion` from commit 0f3274f).
 
 ---
 ## Quick overview
@@ -170,7 +170,7 @@ Options:
 ### Step I — Environment & Self-Test
 - Checks all required tools (java, nextflow, bcftools, bgzip, tabix, Rscript, python3)
 - Auto-detects Java 8 and pins Nextflow to 22.04.0 for compatibility
-- Verifies that `PIPELINE_DIR` is on the correct git branch (`kb/dsl2-conversion`)
+- Verifies that `PIPELINE_DIR` is on the correct git branch (`PIPELINE_BRANCH`, default `dsl2-conversion`; a mismatch is only a warning)
 - Checks and auto-installs required R packages (data.table, ggplot2, ggrepel, scales, cowplot, jsonlite, optparse)
 - Checks and auto-installs required Python packages (pandas, numpy, scipy, matplotlib, jinja2)
 - Runs a pipeline self-test using the bundled test data in `mvgwas-nf/data/`
@@ -315,7 +315,7 @@ COVARIATE_FILE="/path/to/covariates.tsv"
 
 # === Pipeline location ===
 PIPELINE_DIR="/path/to/mvgwas-nf"
-PIPELINE_BRANCH="kb/dsl2-conversion"  # default
+PIPELINE_BRANCH="dsl2-conversion"  # default
 
 # === Analysis parameters ===
 CHUNK_SIZE=500
@@ -522,7 +522,7 @@ If you use this pipeline, please cite:
 
 > [mvgwas-nf: multi-variate GWAS Nextflow pipeline](https://github.com/dgarrimar/mvgwas-nf)  
 > Original pipeline by Diego Garrido-Martín.  
-> Fork branch `kb/dsl2-conversion` by KahinaBch.
+> Fork branch `dsl2-conversion` by KahinaBch.
 
 ---
 

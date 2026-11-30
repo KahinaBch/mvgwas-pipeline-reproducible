@@ -25,13 +25,14 @@ PLINK_PREFIX=""
 #    (8 TiB quota) and copy the final files to project space afterwards.
 OUTPUT_DIR="/scratch-shared/<you>/<run>/output"
 
-# ── mvgwas-nf clone (KahinaBch/mvgwas-nf). per-trait-stats adds the --pt option
-#    (needed for PER_TRAIT_STATS=true); dsl2-conversion gives the original
-#    9-column output. A git worktree keeps both side by side:
-#      cd ~/mvgwas-nf && git worktree add ~/mvgwas-nf-pt per-trait-stats
-PIPELINE_DIR="${HOME}/mvgwas-nf-pt"
+# ── mvgwas-nf clone (KahinaBch/mvgwas-nf), branch dsl2-conversion. It has the
+#    --pt option (needed for PER_TRAIT_STATS=true) from commit 0f3274f:
+#      git clone -b dsl2-conversion https://github.com/KahinaBch/mvgwas-nf.git ~/mvgwas-nf
+#    (or git -C ~/mvgwas-nf pull for an older clone). PER_TRAIT_STATS=false gives
+#    the original 9-column output with the same code.
+PIPELINE_DIR="${HOME}/mvgwas-nf"
 PIPELINE_REPO=""
-PIPELINE_BRANCH="per-trait-stats"
+PIPELINE_BRANCH="dsl2-conversion"
 
 # ── mvgwas-nf parameters ──────────────────────────────────────────────────────
 CHUNK_SIZE=500
