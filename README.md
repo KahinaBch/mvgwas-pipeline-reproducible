@@ -231,7 +231,7 @@ Options:
 ### Step V — Enrichment Analysis *(on by default; skip with `--skip-enrichment`)*
 
 #### 5A — GWAS Catalog mapping
-- Clusters top SNPs into loci (configurable clumping window, default 500 kb per chr)
+- Clusters the suggestive SNPs (p < `SUG_THRESH`) into loci (configurable clumping window, default 500 kb per chr)
 - Picks the lead SNP (lowest p-value) per locus and looks it up in a local release of the
   [EBI GWAS Catalog](https://www.ebi.ac.uk/gwas) (`GWAS_CATALOG_FILE`, e.g.
   `gwas-catalog-associations_ontology-annotated-full.zip` from
@@ -317,7 +317,6 @@ SEX_FEMALE_CODE=""            # e.g. 2, F, female (auto-detected if empty)
 # === Enrichment analysis (Step V) ===
 SKIP_ENRICHMENT=false         # true to skip GWAS Catalog + MAGMA entirely
 GWAS_CATALOG_FILE=""          # local GWAS Catalog release (.zip / .tsv / .tsv.gz)
-GWAS_CATALOG_TOP_N=20         # top lead SNPs to query
 MAGMA_PATH=""                 # path to magma binary (auto-detect if empty)
 MAGMA_REF_DIR=""              # dir with NCBI38.gene.loc + g1000_eur.*
 MAGMA_GENESETS_DIR=""         # dir with MSigDB .gmt files (skip gene-sets if empty)

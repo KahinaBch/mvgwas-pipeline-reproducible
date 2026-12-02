@@ -144,8 +144,7 @@ META_SKIP_ENRICHMENT=false
 # Local GWAS Catalog release (the old EBI REST API was retired). Download once:
 #   https://ftp.ebi.ac.uk/pub/databases/gwas/releases/latest/gwas-catalog-associations_ontology-annotated-full.zip
 GWAS_CATALOG_FILE=""
-# Number of top lead SNPs (one per locus) to look up in the GWAS Catalog.
-GWAS_CATALOG_TOP_N=20
+# The lead SNPs of all loci with p < SUG_THRESH are looked up in the GWAS Catalog.
 # Locus clumping window — SNPs within this distance on the same chr are merged
 # into one locus and only the lead (lowest-P) SNP is queried. (kb)
 GWAS_CATALOG_CLUMP_KB=500

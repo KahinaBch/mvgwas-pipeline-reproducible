@@ -318,7 +318,7 @@ if should_run_step 5; then
                     --run-name   "${RUN_NAME}" \
                     --stratum    "${STRATUM}" \
                     --pval-col   "${PVAL_COL:-P_manta}" \
-                    --top-n      "${GWAS_CATALOG_TOP_N:-20}" \
+                    --max-p      "${SUG_THRESH:-1e-5}" \
                     --clump-kb   "${GWAS_CATALOG_CLUMP_KB:-500}" \
                     --window-kb  "${GWAS_CATALOG_WINDOW_KB:-500}" \
                     2>&1 | tee -a "${OUTPUT_DIR}/logs/gwas_catalog_${STRATUM}.log"

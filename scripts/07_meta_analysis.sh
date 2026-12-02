@@ -153,7 +153,7 @@ else
                 --run-name   "${l}" \
                 --stratum    "${s}" \
                 --pval-col   P_manta_meta \
-                --top-n      "${GWAS_CATALOG_TOP_N:-20}" \
+                --max-p      "${SUG_THRESH:-1e-5}" \
                 --clump-kb   "${GWAS_CATALOG_CLUMP_KB:-500}" \
                 --window-kb  "${GWAS_CATALOG_WINDOW_KB:-500}" \
                 2>&1 | tee -a "${OUTPUT_DIR}/logs/meta_gwas_catalog_${s}.log"

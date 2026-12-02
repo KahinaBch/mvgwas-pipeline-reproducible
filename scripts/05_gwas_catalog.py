@@ -23,7 +23,7 @@ Usage:
       --run-name   my_run \\
       --stratum    combined \\
       --pval-col   P_manta \\
-      --top-n      20 \\
+      --max-p      1e-5 \\
       --clump-kb   500 \\
       --window-kb  500
 """
@@ -57,8 +57,11 @@ def parse_args():
     ap.add_argument("--stratum",    default="combined")
     ap.add_argument("--pval-col",   default="P_manta",
                     help="Column name for the p-value to sort by")
+    ap.add_argument("--max-p",      type=float, default=0,
+                    help="Query every locus whose lead SNP has p below this (e.g. the "
+                         "suggestive threshold 1e-5); overrides --top-n")
     ap.add_argument("--top-n",      type=int, default=20,
-                    help="Number of top lead loci to query (default: 20)")
+                    help="Number of top lead loci to query when --max-p is not set (default: 20)")
     ap.add_argument("--clump-kb",   type=float, default=500,
                     help="Locus clumping window in kb (default: 500)")
     ap.add_argument("--window-kb",  type=float, default=500,
@@ -235,12 +238,21 @@ def run(args):
     print(f"  {len(rows)} rows loaded  |  CHR={chr_col}  POS={pos_col}  ID={id_col}",
           flush=True)
 
-    # ── Clump + take top-N loci ───────────────────────────────────────────────
-    # Use extra headroom (5×top_n) before clumping so we get top_n distinct loci
-    loci = clump_loci(rows[:min(args.top_n * 10, len(rows))],
-                      chr_col or "CHR", pos_col or "POS", args.clump_kb)
-    loci = loci[:args.top_n]
+    # ── Clump: all loci with lead p < --max-p, or else the top-N loci ─────────
+    if args.max_p > 0:
+        sel = [r for r in rows if r["_pval"] < args.max_p]
+        if sel and len(sel) == len(rows):
+            print(f"WARNING: all {len(rows)} SNPs of {args.top_snps} have p < {args.max_p:g}; "
+                  "loci beyond the file may be missing (raise TOP_N_SNPS)", file=sys.stderr)
+        loci = clump_loci(sel, chr_col or "CHR", pos_col or "POS", args.clump_kb)
+    else:
+        # Use extra headroom (10×top_n) before clumping so we get top_n distinct loci
+        loci = clump_loci(rows[:min(args.top_n * 10, len(rows))],
+                          chr_col or "CHR", pos_col or "POS", args.clump_kb)
+        loci = loci[:args.top_n]
     print(f"  {len(loci)} distinct loci (clumped at {args.clump_kb:.0f} kb)", flush=True)
+    if not loci:
+        print(f"WARNING: no SNP with p < {args.max_p:g}; nothing to look up", file=sys.stderr)
 
     # ── Look up the lead SNPs in the catalog (one pass over the file) ─────────
     results = []
@@ -301,6 +313,12 @@ def _write_offline_report(args):
     print(f"  Placeholder report → {md_path}", flush=True)
 
 
+def _selection(args) -> str:
+    """'all loci with lead p < 1e-05' or 'the top 20 loci'."""
+    return (f"all loci with lead p < {args.max_p:g}" if args.max_p > 0
+            else f"the top {args.top_n} loci")
+
+
 def _write_md_report(args, results: list[dict]):
     """Write full Markdown report."""
     md_path = os.path.join(args.output_dir,
@@ -314,14 +332,13 @@ def _write_md_report(args, results: list[dict]):
         fh.write(f"**Stratum:** {args.stratum}  \n")
         fh.write(f"**Input file:** `{os.path.basename(args.top_snps)}`  \n")
         fh.write(f"**Lead SNPs queried:** {len(results)} "
-                 f"(top {args.top_n} distinct loci, "
-                 f"clumped at {args.clump_kb:.0f} kb)  \n\n")
+                 f"({_selection(args)}, clumped at {args.clump_kb:.0f} kb)  \n\n")
         fh.write("---\n\n")
 
         # ── Method ────────────────────────────────────────────────────────────
         fh.write("## Method\n\n")
         fh.write(
-            f"Top {args.top_n} lead SNPs (one per locus, clumped at "
+            f"The lead SNPs of {_selection(args)} (one per locus, clumped at "
             f"{args.clump_kb:.0f} kb) were looked up in a local release of the "
             f"[EBI GWAS Catalog](https://www.ebi.ac.uk/gwas): `{args.catalog_label}`\n\n"
         )
