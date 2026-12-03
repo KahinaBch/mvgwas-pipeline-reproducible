@@ -368,7 +368,7 @@ PIPELINE_BRANCH="dsl2-conversion"  # default
 CHUNK_SIZE=500
 TRANSFORMATION=none   # none | rank | log | sqrt
 INTERACTION=none
-MIN_INDIVIDUALS=10
+MIN_INDIVIDUALS=1
 CHROMOSOMES="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"
 
 # === Container ===

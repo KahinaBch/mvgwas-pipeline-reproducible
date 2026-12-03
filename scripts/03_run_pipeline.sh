@@ -134,7 +134,7 @@ build_nxf_cmd() {
         "--l ${CHUNK_SIZE:-500}" \
         "--t ${TRANSFORMATION:-none}" \
         "--i ${INTERACTION:-none}" \
-        "--ng ${MIN_INDIVIDUALS:-10}" \
+        "--ng ${MIN_INDIVIDUALS:-1}" \
         "${pt_flag}" \
         "${NXF_CONTAINER_FLAG}" \
         "${NXF_CONFIG_ARG}" \

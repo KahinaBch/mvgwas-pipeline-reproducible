@@ -47,7 +47,7 @@ TRANSFORMATION="none"
 INTERACTION="none"
 
 # Minimum number of individuals per genotype group
-MIN_INDIVIDUALS=10
+MIN_INDIVIDUALS=1
 
 # Per-trait columns in the GWAS output: N, AF_ALT, BETA_<trait>, SE_<trait>
 # (mvgwas-nf --pt). On by default; needed for the MANTA meta-analysis (Step VII).

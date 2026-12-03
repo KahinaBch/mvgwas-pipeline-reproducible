@@ -40,7 +40,7 @@ TRANSFORMATION="none"
 INTERACTION="none"
 # A variant is tested only if all 3 genotype groups have >= MIN_INDIVIDUALS
 # people: an implicit MAF filter of roughly sqrt(MIN_INDIVIDUALS / N).
-MIN_INDIVIDUALS=10
+MIN_INDIVIDUALS=1
 CHROMOSOMES="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"
 
 # ── Per-trait statistics and meta-analysis export (Step IV) ───────────────────
