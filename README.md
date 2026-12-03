@@ -312,8 +312,10 @@ in size and power. `scripts/meta_sexdiff.R` tests H₀: **β**_F = **β**_M for 
   - `sexdiff_leads.tsv`: the lead loci of the combined, female and male meta-analyses
     (`P_manta_meta` < `META_SEXDIFF_LEAD_THRESH`, default 1e-5 = `SUG_THRESH`, picked from their
     `top_<N>_snps.tsv`, one lead per `GWAS_CATALOG_CLUMP_KB` window) with `lead_stratum`,
-    `P_assoc`, the difference tests and Bonferroni-corrected `*_bonf` over the `n_leads` loci.
-    This is the table to report for "is this hit sex-specific?"
+    `P_assoc`, the difference tests and Bonferroni-corrected `*_bonf` over the `n_tested` loci.
+    A lead not tested in both sexes is represented by the most significant tested variant of its
+    locus (same stratum, below the threshold, within the window): `MARKER_tested`,
+    `P_assoc_tested`, `proxy_dist_kb`. This is the table to report for "is this hit sex-specific?"
   - `top_<N>_snps*.tsv` and `plots/` ranked by `P_manta_diff` (genome-wide screen for
     sex-differential loci; use `GW_THRESH` there)
 - Same assumptions as the meta-analysis, plus the same covariates and trait scale in both

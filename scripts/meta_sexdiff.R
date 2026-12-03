@@ -25,7 +25,10 @@
 ## Optional: --leads takes the top-variant files of the combined/female/male
 ## meta-analyses, keeps variants with P_manta_meta < --lead-thresh, clumps them
 ## (one lead per --clump-kb window, smallest p across strata) and writes their
-## sex-difference results with a Bonferroni correction for the number of leads.
+## sex-difference results with a Bonferroni correction for the number of loci tested.
+## A lead not tested in both sexes is represented by the most significant variant of
+## its locus that was (same stratum, P_manta_meta < --lead-thresh, within --clump-kb):
+## MARKER_tested, P_assoc_tested, proxy_dist_kb.
 ##
 ## Usage:
 ##   Rscript meta_sexdiff.R \
@@ -185,8 +188,9 @@ if (nzchar(opt$leads)) {
       x <- fread(f, select = c("MARKER", "CHR", "POS", "P_manta_meta"))
       x[, source := basename(dirname(normalizePath(f)))]
     }))
-    L <- L[is.finite(P_manta_meta) & P_manta_meta < opt[["lead-thresh"]]][order(P_manta_meta)]
-    L <- L[!duplicated(MARKER)]
+    A <- L[is.finite(P_manta_meta) & P_manta_meta < opt[["lead-thresh"]]][order(P_manta_meta)]
+    A[, tested := MARKER %in% res$MARKER]            # tested in both sexes
+    L <- A[!duplicated(MARKER)]
     ## Greedy distance clumping across strata: smallest p first, drop anything
     ## within clump-kb of a lead already kept on the same chromosome
     w <- opt[["clump-kb"]] * 1000; kept <- integer()
@@ -198,19 +202,32 @@ if (nzchar(opt$leads)) {
       cat(sprintf("[INFO] No variant with P_manta_meta < %g in the --leads files; no lead table written\n",
                   opt[["lead-thresh"]]))
     } else {
+      ## A lead not tested in both sexes (e.g. filtered out in one sex) is replaced by
+      ## the most significant variant of the same locus that was: same stratum,
+      ## P_manta_meta < --lead-thresh, within --clump-kb of the lead
+      L[, `:=`(MARKER_tested = NA_character_, P_assoc_tested = NA_real_)]
+      for (i in seq_len(nrow(L))) {
+        cand <- A[tested & source == L$source[i] & CHR == L$CHR[i] & abs(POS - L$POS[i]) <= w]
+        if (nrow(cand)) set(L, i, c("MARKER_tested", "P_assoc_tested"), list(cand$MARKER[1], cand$P_manta_meta[1]))
+      }
+      L[, proxy_dist_kb := ifelse(!is.na(MARKER_tested) & MARKER_tested != MARKER,
+                                  round((as.integer(sub("^[^:]*:([^:]*):.*", "\\1", MARKER_tested)) - POS) / 1000, 1),
+                                  NA_real_)]
       setnames(L, c("P_manta_meta", "source"), c("P_assoc", "lead_stratum"))
-      Lr <- merge(L[, .(MARKER, lead_stratum, P_assoc)], res[, !c("CHR", "POS")], by = "MARKER", all.x = TRUE)
-      nL <- nrow(Lr)
-      Lr[, `:=`(P_manta_diff_bonf = pmin(1, P_manta_diff * nL), P_wald_diff_bonf = pmin(1, P_wald_diff * nL),
-                n_leads = nL)]
-      f2 <- tstrsplit(Lr$MARKER, ":", fixed = TRUE)
-      Lr[, `:=`(CHR = f2[[1]], POS = as.integer(f2[[2]]))]
-      setcolorder(Lr, c("MARKER", "CHR", "POS", "lead_stratum", "P_assoc", "P_manta_diff", "P_manta_diff_bonf",
-                        "P_wald_diff", "P_wald_diff_bonf", "n_leads"))
+      R2 <- res[, !c("CHR", "POS")]; setnames(R2, "MARKER", "MARKER_tested")
+      Lr <- merge(L[, .(MARKER, CHR, POS, lead_stratum, P_assoc, MARKER_tested, P_assoc_tested, proxy_dist_kb)],
+                  R2, by = "MARKER_tested", all.x = TRUE)
+      nL <- nrow(Lr); nT <- sum(is.finite(Lr$P_manta_diff))    # Bonferroni over the loci actually tested
+      Lr[, `:=`(P_manta_diff_bonf = pmin(1, P_manta_diff * nT), P_wald_diff_bonf = pmin(1, P_wald_diff * nT),
+                n_leads = nL, n_tested = nT)]
+      setcolorder(Lr, c("MARKER", "CHR", "POS", "lead_stratum", "P_assoc", "MARKER_tested", "P_assoc_tested",
+                        "proxy_dist_kb", "P_manta_diff", "P_manta_diff_bonf", "P_wald_diff", "P_wald_diff_bonf",
+                        "n_leads", "n_tested"))
       Lr <- Lr[order(P_assoc)]
       fwrite(Lr, out_l, sep = "\t")
-      cat(sprintf("[INFO] %d lead loci (P_manta_meta < %g, %d kb clumps); %d not tested in both sexes; -> %s\n",
-                  nL, opt[["lead-thresh"]], opt[["clump-kb"]], sum(is.na(Lr$P_manta_diff)), out_l))
+      cat(sprintf("[INFO] %d lead loci (P_manta_meta < %g, %d kb clumps): %d tested as the lead, %d through the best tested variant of the locus, %d not testable; -> %s\n",
+                  nL, opt[["lead-thresh"]], opt[["clump-kb"]], sum(Lr$MARKER_tested == Lr$MARKER, na.rm = TRUE),
+                  sum(!is.na(Lr$proxy_dist_kb)), sum(is.na(Lr$MARKER_tested)), out_l))
     }
   }
 }
