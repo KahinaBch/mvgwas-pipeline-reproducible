@@ -80,6 +80,13 @@ META_INPUTS=""
 META_MIN_COHORTS=2
 # Label of the meta-analysis plots and tables (default: meta_<cohort labels joined by ->)
 META_RUN_LABEL=""
+# Sex-difference test (H0: beta_female = beta_male, scripts/meta_sexdiff.R), run in
+# Step VII when the female and male strata exist (SEX_STRATIFIED=true in every cohort).
+# Writes meta_analysis/sex_difference/. false skips it.
+META_SEXDIFF=true
+# Lead loci tested for a sex difference: P_manta_meta below this in the combined,
+# female or male meta-analysis (empty = SUG_THRESH), clumped per GWAS_CATALOG_CLUMP_KB
+META_SEXDIFF_LEAD_THRESH=1e-5
 
 # Chromosomes to process (space-separated; default: 1-22)
 CHROMOSOMES="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"

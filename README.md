@@ -297,6 +297,30 @@ Options:
 - `scripts/run_metausat.R` adds metaMANOVA / metaUSAT (Ray & Boehnke 2018) from the same
   files as a sensitivity check (needs `metaUSAT_v1.17.R`)
 
+#### Sex-difference test *(in Step VII when the female and male strata exist; `META_SEXDIFF=false` skips it)*
+A hit in one sex and not the other is not evidence of a sex difference: the two strata differ
+in size and power. `scripts/meta_sexdiff.R` tests H₀: **β**_F = **β**_M for the whole trait vector:
+- Pools each sex's cohorts exactly as `meta_manta.R` (same allele alignment, inverse-variance
+  weights, exact covariance C_s = Σₖ AₖRₖAₖ from that sex's own residual correlations Rₖ)
+- **d** = **β̄**_F − **β̄**_M; women and men are different people, so Cov(**d**) = V = C_F + C_M
+- `P_manta_diff` (primary): T = **d**′**d**, null Σ λᵢ χ²₁ with λ = eig(V), the same test as
+  `P_manta_meta` applied to the difference; `P_wald_diff`: **d**′V⁻¹**d** ~ χ²_q;
+  `P_DIFF_<trait>`: dⱼ / √(SE_F,j² + SE_M,j²), with `DIFF_<trait>`, `SE_DIFF_<trait>`
+- Writes to `meta_analysis/sex_difference/`:
+  - `sexdiff.tsv.gz`: every variant tested in ≥ `META_MIN_COHORTS` cohorts in **both** sexes;
+    the log reports the genomic-control λ of both tests (should be ≈ 1)
+  - `sexdiff_leads.tsv`: the lead loci of the combined, female and male meta-analyses
+    (`P_manta_meta` < `META_SEXDIFF_LEAD_THRESH`, default 1e-5 = `SUG_THRESH`, picked from their
+    `top_<N>_snps.tsv`, one lead per `GWAS_CATALOG_CLUMP_KB` window) with `lead_stratum`,
+    `P_assoc`, the difference tests and Bonferroni-corrected `*_bonf` over the `n_leads` loci.
+    This is the table to report for "is this hit sex-specific?"
+  - `top_<N>_snps*.tsv` and `plots/` ranked by `P_manta_diff` (genome-wide screen for
+    sex-differential loci; use `GW_THRESH` there)
+- Same assumptions as the meta-analysis, plus the same covariates and trait scale in both
+  sexes (sex itself is dropped from the stratified models as a constant column)
+- One cohort: run the script directly on that cohort's `meta/female` and `meta/male` exports
+  with `--min-cohorts 1`; `--variants` restricts the test to a list of markers
+
 ---
 
 ## Configuration Reference

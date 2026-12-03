@@ -134,6 +134,80 @@ done
 [ "${N_DONE}" -gt 0 ] || die "Step VII: no stratum could be meta-analysed (see warnings above)."
 record_stat "meta_strata" "${N_DONE}"
 
+# ── 7F. Sex-difference test: H0 beta_female = beta_male (meta_sexdiff.R) ─────
+# Needs the female and male strata (SEX_STRATIFIED=true in every cohort run).
+# Pools each sex's cohorts as meta_manta.R, then tests d = beta_F - beta_M with
+# Cov(d) = C_F + C_M: P_manta_diff (MANTA-type, primary), P_wald_diff, and
+# P_DIFF_<trait>. Writes meta_analysis/sex_difference/sexdiff.tsv.gz (genome-wide),
+# sexdiff_leads.tsv (lead loci of the combined/female/male meta-analyses with
+# P_manta_meta < META_SEXDIFF_LEAD_THRESH, Bonferroni over the leads), and the
+# top variants + plots ranked by P_manta_diff. META_SEXDIFF=false skips it.
+HAS_F=false; HAS_M=false
+for s in "${DONE_STRATA[@]}"; do
+    [ "${s}" = "female" ] && HAS_F=true
+    [ "${s}" = "male" ]   && HAS_M=true
+done
+if [ "${META_SEXDIFF:-true}" != "true" ]; then
+    log_info "  Sex-difference test skipped (META_SEXDIFF=false)"
+elif [ "${HAS_F}" != "true" ] || [ "${HAS_M}" != "true" ]; then
+    log_info "  Sex-difference test skipped: needs both female and male strata (SEX_STRATIFIED=true in every cohort)"
+else
+    log_section "[Step VII] Sex-difference test (female vs male)"
+    SD_DIR="${OUTPUT_DIR}/meta_analysis/sex_difference"
+    mkdir -p "${SD_DIR}"
+    SDLOG="${OUTPUT_DIR}/logs/meta_sexdiff.log"
+    # Same per-cohort files as the female and male meta-analyses (7B)
+    col() { awk -F'\t' -v c="$2" 'NR>1{printf "%s%s", (n++ ? "," : ""), $c}' "$1"; }
+    F_SS=$(col "${OUTPUT_DIR}/meta_analysis/female/meta_inputs.tsv" 2)
+    F_RC=$(col "${OUTPUT_DIR}/meta_analysis/female/meta_inputs.tsv" 3)
+    M_SS=$(col "${OUTPUT_DIR}/meta_analysis/male/meta_inputs.tsv" 2)
+    M_RC=$(col "${OUTPUT_DIR}/meta_analysis/male/meta_inputs.tsv" 3)
+    LEADS=()
+    for s in combined female male; do
+        f="${OUTPUT_DIR}/meta_analysis/${s}/top_${TOP_N_SNPS:-1000}_snps.tsv"
+        [ -f "${f}" ] && LEADS+=("${f}")
+    done
+    if [ -s "${SD_DIR}/sexdiff.tsv.gz" ]; then
+        log_info "  ${SD_DIR}/sexdiff.tsv.gz exists — reused (delete it to recompute, lead table included)"
+    else
+        LEAD_ARGS=()
+        [ "${#LEADS[@]}" -gt 0 ] && LEAD_ARGS=(--leads "$(IFS=,; echo "${LEADS[*]}")" \
+            --lead-thresh "${META_SEXDIFF_LEAD_THRESH:-${SUG_THRESH:-1e-5}}" \
+            --clump-kb "${GWAS_CATALOG_CLUMP_KB:-500}" --leads-out "${SD_DIR}/sexdiff_leads.tsv")
+        run_cmd "  meta_sexdiff.R [female vs male]" \
+            Rscript "${SCRIPT_DIR}/scripts/meta_sexdiff.R" \
+            --female-sumstats "${F_SS}" --female-rescor "${F_RC}" \
+            --male-sumstats   "${M_SS}" --male-rescor   "${M_RC}" \
+            --min-cohorts     "${MIN_COH}" \
+            --out             "${SD_DIR}/sexdiff.partial.tsv.gz" \
+            ${LEAD_ARGS[@]+"${LEAD_ARGS[@]}"} \
+            2>&1 | tee -a "${SDLOG}"
+        mv "${SD_DIR}/sexdiff.partial.tsv.gz" "${SD_DIR}/sexdiff.tsv.gz"
+    fi
+    [ -f "${SD_DIR}/sexdiff_leads.tsv" ] && echo "META_SEXDIFF_LEADS=${SD_DIR}/sexdiff_leads.tsv" >> "${META}"
+    # Label: the female meta-analysis label without its _female suffix
+    SD_LBL=""
+    for i in "${!DONE_STRATA[@]}"; do
+        [ "${DONE_STRATA[$i]}" = "female" ] && SD_LBL="${DONE_LBLS[$i]%_female}_sexdiff"
+    done
+    run_cmd "  Top ${TOP_N_SNPS:-1000} variants, rsIDs and plots [sex difference]" \
+        Rscript "${SCRIPT_DIR}/scripts/07b_meta_postprocess.R" \
+        --input           "${SD_DIR}/sexdiff.tsv.gz" \
+        --out-dir         "${SD_DIR}" \
+        --run-name        "${SD_LBL}" \
+        --pval-col        P_manta_diff \
+        --dbsnp           "${DBSNP_VCF:-}" \
+        --top-n           "${TOP_N_SNPS:-1000}" \
+        --genome-build    "${GENOME_BUILD:-GRCh38}" \
+        --gw-thresh       "${GW_THRESH:-5e-8}" \
+        --sug-thresh      "${SUG_THRESH:-1e-5}" \
+        --top-label-n     "${TOP_LABEL_N:-20}" \
+        --regional-window "${REGIONAL_WINDOW:-2000000}" \
+        2>&1 | tee -a "${SDLOG}"
+    echo "META_SEXDIFF_RESULT=${SD_DIR}/sexdiff.tsv.gz" >> "${META}"
+    log_ok "  [sex difference] ${SD_DIR}/sexdiff.tsv.gz"
+fi
+
 # ── 7D–7E. Enrichment, as Step V for a cohort: GWAS Catalog + MAGMA ─────────
 # META_SKIP_ENRICHMENT=true skips both. Each part is skipped with a warning when
 # its reference files are not configured (GWAS_CATALOG_FILE; MAGMA_REF_DIR and

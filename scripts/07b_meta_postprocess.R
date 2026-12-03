@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 ## =============================================================================
 ## 07b_meta_postprocess.R — Step VII post-processing, as Step IV for one cohort:
-##   1. top N variants by P_manta_meta        -> top_<N>_snps.tsv
+##   1. top N variants by P_manta_meta (or --pval-col) -> top_<N>_snps.tsv
 ##   2. rsID from dbSNP                        -> top_<N>_snps_rsid.tsv
 ##   3. Manhattan, QQ and regional plots (04_plot_manhattan.R) -> plots/
 ## The meta-analysis has no REF/ALT, only the two alleles (EA, NEA; the marker
@@ -22,9 +22,11 @@ opt <- parse_args(OptionParser(option_list = list(
   make_option("--gw-thresh",       type = "double",    default = 5e-8),
   make_option("--sug-thresh",      type = "double",    default = 1e-5),
   make_option("--top-label-n",     type = "integer",   default = 20L),
-  make_option("--regional-window", type = "integer",   default = 2000000L)
+  make_option("--regional-window", type = "integer",   default = 2000000L),
+  make_option("--pval-col",        type = "character", default = "P_manta_meta",
+              help = "p-value column to rank and plot (P_manta_diff for meta_sexdiff.R output) [%default]")
 )))
-PCOL <- "P_manta_meta"
+PCOL <- opt[["pval-col"]]
 od <- opt[["out-dir"]]; dir.create(file.path(od, "plots"), recursive = TRUE, showWarnings = FALSE)
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))))
 N <- opt[["top-n"]]
