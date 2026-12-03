@@ -23,7 +23,10 @@
 ## Usage:
 ##   Rscript meta_manta.R --sumstats A.mvsumstats.tsv.gz,B.mvsumstats.tsv.gz \
 ##                        --rescor   A.rescor.tsv,B.rescor.tsv \
-##                        --out meta_manta.tsv.gz [--min-cohorts 2 (default)] [--cores N]
+##                        --out meta_manta.tsv.gz [--min-cohorts 2 (default)] [--min-maf 0.05] [--cores N]
+## --min-maf: a cohort's estimate of a variant is used only if the variant's MAF
+## (from AF_ALT) in that cohort is >= this; with --min-cohorts equal to the number
+## of cohorts, every variant then has MAF >= min-maf in every cohort.
 ## =============================================================================
 suppressPackageStartupMessages({ library(optparse); library(data.table); library(parallel) })
 
@@ -32,7 +35,8 @@ opt <- parse_args(OptionParser(option_list = list(
   make_option("--rescor",      type = "character", help = "comma-separated *.rescor.tsv (same order)"),
   make_option("--out",         type = "character", help = "output file"),
   make_option("--min-cohorts", type = "integer", default = 2L, help = "min cohorts per variant [%default]"),
-  make_option("--cores",       type = "integer", default = as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1")),
+  make_option("--min-maf",     type = "double", default = 0, help = "min MAF of a variant in a cohort for that cohort's estimate to be used [%default = no filter]"),
+  make_option("--cores",      type = "integer", default = as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1")),
               help = "parallel workers (forked) [SLURM_CPUS_PER_TASK or 1]")
 )))
 ss_f <- strsplit(opt$sumstats, ",")[[1]]; rc_f <- strsplit(opt$rescor, ",")[[1]]
@@ -55,8 +59,15 @@ pfun <- if (requireNamespace("manta", quietly = TRUE)) {
   }
 } else stop("Install 'CompQuadForm' (install.packages('CompQuadForm')) or 'manta'", call. = FALSE)
 
-ss <- lapply(ss_f, fread)
-tr_k   <- lapply(ss, function(d) sub("^BETA_", "", grep("^BETA_", names(d), value = TRUE)))
+ss <- lapply(ss_f, function(f) {
+  d <- fread(f)
+  if (opt[["min-maf"]] > 0) {
+    n0 <- nrow(d); d <- d[is.finite(AF_ALT) & pmin(AF_ALT, 1 - AF_ALT) >= opt[["min-maf"]]]
+    cat(sprintf("[INFO] %s: %d of %d variants with MAF >= %g\n", basename(f), nrow(d), n0, opt[["min-maf"]]))
+  }
+  d
+})
+tr_k  <- lapply(ss, function(d) sub("^BETA_", "", grep("^BETA_", names(d), value = TRUE)))
 traits <- Reduce(intersect, tr_k)
 dropped <- setdiff(Reduce(union, tr_k), traits)
 if (length(dropped)) warning("Traits not present in every cohort, left out: ", paste(dropped, collapse = ", "), call. = FALSE)

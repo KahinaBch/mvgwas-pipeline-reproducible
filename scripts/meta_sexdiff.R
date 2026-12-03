@@ -36,7 +36,7 @@
 ##     --female-rescor   ALFA_female.rescor.tsv,AMYPAD_female.rescor.tsv \
 ##     --male-sumstats   ALFA_male.mvsumstats.tsv.gz,AMYPAD_male.mvsumstats.tsv.gz \
 ##     --male-rescor     ALFA_male.rescor.tsv,AMYPAD_male.rescor.tsv \
-##     --out sexdiff.tsv.gz [--min-cohorts 2] [--variants markers.txt] [--cores N] \
+##     --out sexdiff.tsv.gz [--min-cohorts 2] [--min-maf 0.05] [--variants markers.txt] [--cores N] \
 ##     [--leads combined/top_1000_snps.tsv,female/top_1000_snps.tsv,male/top_1000_snps.tsv \
 ##      --lead-thresh 1e-5 --clump-kb 500 --leads-out sexdiff_leads.tsv]
 ## =============================================================================
@@ -50,7 +50,9 @@ opt <- parse_args(OptionParser(option_list = list(
   make_option("--out",             type = "character", help = "output file (all tested variants)"),
   make_option("--min-cohorts",     type = "integer", default = 2L,
               help = "min cohorts per variant, in EACH sex [%default]; use 1 for a single cohort"),
-  make_option("--variants",        type = "character", default = "",
+  make_option("--min-maf",         type = "double", default = 0,
+              help = "min MAF of a variant in a cohort-sex file for that estimate to be used (as meta_manta.R) [%default = no filter]"),
+  make_option("--variants",       type = "character", default = "",
               help = "optional file with one MARKER (CHR:POS:A1:A2, sorted alleles) per line: test only these"),
   make_option("--leads",           type = "character", default = "",
               help = "optional comma-separated top-variant files (P_manta_meta, MARKER, CHR, POS) to pick lead loci from"),
@@ -101,7 +103,13 @@ pool <- function(ss_f, rc_f, label) {
   Rs <- lapply(rc_f, function(f) { r <- data.frame(fread(f), row.names = 1, check.names = FALSE)
                                     as.matrix(r[traits, traits]) })
   ss <- lapply(ss_f, function(f) { d <- fread(f, showProgress = FALSE)
-                                   if (!is.null(want)) d <- d[MARKER %in% want]; d })
+                                   if (!is.null(want)) d <- d[MARKER %in% want]
+                                   if (opt[["min-maf"]] > 0) {
+                                     n0 <- nrow(d); d <- d[is.finite(AF_ALT) & pmin(AF_ALT, 1 - AF_ALT) >= opt[["min-maf"]]]
+                                     cat(sprintf("[INFO] %s: %d of %d variants with MAF >= %g\n",
+                                                 basename(f), nrow(d), n0, opt[["min-maf"]]))
+                                   }
+                                   d })
   mk <- unique(unlist(lapply(ss, `[[`, "MARKER")))
   ea <- sub(".*:", "", mk)
   SW <- SWB <- matrix(0, length(mk), q); ncoh <- integer(length(mk)); Ntot <- numeric(length(mk))

@@ -271,7 +271,9 @@ Options:
 - Parallel: `--cores` (default `SLURM_CPUS_PER_TASK`). Two cohorts, 2.9 M variants, 30 traits,
   24 workers: 4 min, about 20 GB for the main process; give the job ≥ 84 GB
 - Writes `meta_analysis/<stratum>/meta_manta.tsv.gz`: `P_manta_meta`, `P_wald_meta`
-  (MANOVA-type), and BETA/SE/P per trait, for variants tested in ≥ `META_MIN_COHORTS` cohorts
+  (MANOVA-type), and BETA/SE/P per trait, for variants tested in ≥ `META_MIN_COHORTS` cohorts with MAF ≥
+  `META_MIN_MAF` (default 0.05) in each of them. With `MIN_INDIVIDUALS=1` the cohort runs test
+  rare variants too (one minor-allele homozygote is enough), and those gave spurious hits
 - Then, as Step IV for a cohort (`scripts/07b_meta_postprocess.R`, same plotting script and
   thresholds): `top_<TOP_N_SNPS>_snps.tsv`, `top_<N>_snps_rsid.tsv` (rsID when one allele is the
   dbSNP REF and the other an ALT, since the meta-analysis has no REF/ALT) and
@@ -307,7 +309,7 @@ in size and power. `scripts/meta_sexdiff.R` tests H₀: **β**_F = **β**_M for 
   `P_manta_meta` applied to the difference; `P_wald_diff`: **d**′V⁻¹**d** ~ χ²_q;
   `P_DIFF_<trait>`: dⱼ / √(SE_F,j² + SE_M,j²), with `DIFF_<trait>`, `SE_DIFF_<trait>`
 - Writes to `meta_analysis/sex_difference/`:
-  - `sexdiff.tsv.gz`: every variant tested in ≥ `META_MIN_COHORTS` cohorts in **both** sexes;
+  - `sexdiff.tsv.gz`: every variant tested in ≥ `META_MIN_COHORTS` cohorts in **both** sexes (MAF ≥ `META_MIN_MAF`, as above);
     the log reports the genomic-control λ of both tests (should be ≈ 1)
   - `sexdiff_leads.tsv`: the lead loci of the combined, female and male meta-analyses
     (`P_manta_meta` < `META_SEXDIFF_LEAD_THRESH`, default 1e-5 = `SUG_THRESH`, picked from their

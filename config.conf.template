@@ -78,6 +78,10 @@ RUN_META=false
 META_INPUTS=""
 # Keep only variants tested in at least this many cohorts
 META_MIN_COHORTS=2
+# A cohort's estimate of a variant is used only if the variant's MAF in that
+# cohort (and stratum) is >= this; with META_MIN_COHORTS = number of cohorts,
+# every meta-analysed variant has MAF >= META_MIN_MAF in every cohort. 0 = off.
+META_MIN_MAF=0.05
 # Label of the meta-analysis plots and tables (default: meta_<cohort labels joined by ->)
 META_RUN_LABEL=""
 # Sex-difference test (H0: beta_female = beta_male, scripts/meta_sexdiff.R), run in

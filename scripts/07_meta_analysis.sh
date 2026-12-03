@@ -29,6 +29,7 @@ if [ -f "${META}" ]; then
 fi
 
 MIN_COH="${META_MIN_COHORTS:-2}"
+MIN_MAF="${META_MIN_MAF:-0.05}"   # per cohort: a cohort's estimate is used only if MAF >= this
 [ -n "${META_INPUTS:-}" ] || die "Step VII: META_INPUTS is empty. List the cohort OUTPUT_DIRs, comma-separated."
 IFS=',' read -ra COHORT_DIRS <<< "${META_INPUTS}"
 [ "${#COHORT_DIRS[@]}" -ge 2 ] || die "Step VII: META_INPUTS lists ${#COHORT_DIRS[@]} cohort(s); at least 2 are needed."
@@ -90,6 +91,7 @@ for STRATUM in "${STRATA_ARR[@]}"; do
             --sumstats    "$(IFS=,; echo "${SS[*]}")" \
             --rescor      "$(IFS=,; echo "${RC[*]}")" \
             --min-cohorts "${MIN_COH}" \
+            --min-maf     "${MIN_MAF}" \
             --out         "${OUT_DIR}/meta_manta.partial.tsv.gz" \
             2>&1 | tee -a "${MLOG}"
         mv "${OUT_DIR}/meta_manta.partial.tsv.gz" "${OUT_DIR}/meta_manta.tsv.gz"
@@ -179,6 +181,7 @@ else
             --female-sumstats "${F_SS}" --female-rescor "${F_RC}" \
             --male-sumstats   "${M_SS}" --male-rescor   "${M_RC}" \
             --min-cohorts     "${MIN_COH}" \
+            --min-maf         "${MIN_MAF}" \
             --out             "${SD_DIR}/sexdiff.partial.tsv.gz" \
             ${LEAD_ARGS[@]+"${LEAD_ARGS[@]}"} \
             2>&1 | tee -a "${SDLOG}"
