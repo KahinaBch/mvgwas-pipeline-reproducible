@@ -150,7 +150,7 @@ GWAS_CATALOG_FILE=""
 GWAS_CATALOG_CLUMP_KB=500
 # Region-context window: catalog variants within ±this distance of each lead SNP
 # are listed as biological context. (kb)
-GWAS_CATALOG_WINDOW_KB=500
+GWAS_CATALOG_WINDOW_KB=250
 
 # ── MAGMA gene / gene-set enrichment ─────────────────────────────────────────
 # Path to the MAGMA binary.  Leave empty to auto-detect from PATH.

@@ -25,7 +25,7 @@ Usage:
       --pval-col   P_manta \\
       --max-p      1e-5 \\
       --clump-kb   500 \\
-      --window-kb  500
+      --window-kb  250
 """
 
 import argparse
@@ -64,8 +64,8 @@ def parse_args():
                     help="Number of top lead loci to query when --max-p is not set (default: 20)")
     ap.add_argument("--clump-kb",   type=float, default=500,
                     help="Locus clumping window in kb (default: 500)")
-    ap.add_argument("--window-kb",  type=float, default=500,
-                    help="Region context window in kb around each lead SNP (default: 500)")
+    ap.add_argument("--window-kb",  type=float, default=250,
+                    help="Region context window in kb around each lead SNP (default: 250)")
     return ap.parse_args()
 
 

@@ -155,7 +155,7 @@ else
                 --pval-col   P_manta_meta \
                 --max-p      "${SUG_THRESH:-1e-5}" \
                 --clump-kb   "${GWAS_CATALOG_CLUMP_KB:-500}" \
-                --window-kb  "${GWAS_CATALOG_WINDOW_KB:-500}" \
+                --window-kb  "${GWAS_CATALOG_WINDOW_KB:-250}" \
                 2>&1 | tee -a "${OUTPUT_DIR}/logs/meta_gwas_catalog_${s}.log"
             echo "META_GWAS_CATALOG_$(echo "${s}" | tr 'a-z' 'A-Z')=${d}/gwas_catalog/gwas_catalog_${s}.md" >> "${META}"
         else

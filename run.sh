@@ -320,7 +320,7 @@ if should_run_step 5; then
                     --pval-col   "${PVAL_COL:-P_manta}" \
                     --max-p      "${SUG_THRESH:-1e-5}" \
                     --clump-kb   "${GWAS_CATALOG_CLUMP_KB:-500}" \
-                    --window-kb  "${GWAS_CATALOG_WINDOW_KB:-500}" \
+                    --window-kb  "${GWAS_CATALOG_WINDOW_KB:-250}" \
                     2>&1 | tee -a "${OUTPUT_DIR}/logs/gwas_catalog_${STRATUM}.log"
 
                 echo "GWAS_CATALOG_REPORT_${STRATUM_UC}=${CATALOG_DIR}/gwas_catalog_${STRATUM}.md" \

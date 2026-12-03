@@ -237,7 +237,7 @@ Options:
   `gwas-catalog-associations_ontology-annotated-full.zip` from
   https://ftp.ebi.ac.uk/pub/databases/gwas/releases/latest/; the old REST API was retired):
   - **Direct SNP associations** — whether the exact rsID has ever been reported
-  - **Region context** — catalog variants within ±500 kb (GRCh38), with their strongest trait
+  - **Region context** — catalog variants within ±`GWAS_CATALOG_WINDOW_KB` (default 250 kb, GRCh38), with their strongest trait
 - Writes a per-stratum Markdown report + TSV summary to `gwas_catalog/<stratum>/`; the report
   names the catalog release. Without the file it writes a placeholder report
 

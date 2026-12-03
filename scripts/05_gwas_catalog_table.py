@@ -8,7 +8,7 @@ SNP is already in the GWAS Catalog, its previous associations (trait, catalog
 p-value, PubMed ID; strongest first). Loci without an entry are marked novel.
 
 With --catalog (the same local GWAS Catalog file as the report), a last column
-lists the catalog SNPs within the report's region window (±500 kb by default)
+lists the catalog SNPs within the report's region window (±250 kb by default)
 reported for a trait of interest: white matter hyperintensities by default
 (--trait-regex / --trait-label to change it). All catalog rows are searched, not
 only the 5 strongest nearby SNPs the report lists.
@@ -57,7 +57,7 @@ def parse_report(path: str) -> dict:
         loci.append({"rsid": head.group(1), "chr": head.group(2), "pos": head.group(3),
                      "pcol": pv.group(1), "p": float(pv.group(2)), "assoc": assoc, "near": []})
     return {"title": title.group(1) if title else os.path.basename(path),
-            "source": src.group(1) if src else "", "window_kb": int(win.group(1)) if win else 500,
+            "source": src.group(1) if src else "", "window_kb": int(win.group(1)) if win else 250,
             "loci": loci}
 
 
